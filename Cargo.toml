@@ -1,0 +1,13 @@
+[package]
+name = "vellum"
+description = "Domain-agnostic native Rust panel and workbench engine built on ui8kit"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/fastyrusty/vellum"
+
+[dependencies]
+ui8kit = { git = "https://github.com/fastyrusty/ui8kit.git", branch = "main" }
+
+[profile.dev]
+debug = 0

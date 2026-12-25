@@ -1,21 +1,21 @@
-# Vellum
+# vellum
 
-**Vellum** is a document-agnostic native Rust panel and workbench engine built on [`fastyrusty/ui8kit`](https://github.com/fastyrusty/ui8kit) (`Iced` with `wgpu` + `tiny-skia`).
+Domain-agnostic native Rust panel and workbench engine built on [`ui8kit`](https://github.com/fastyrusty/ui8kit).
 
-Named after architectural drafting paper, Vellum provides the reusable chrome, inspector panels, floating canvas toolbar, keyboard navigation, and command bus for Figma-like native desktop editors — without knowing anything about `.fig`, `.figcraft`, `.sketch`, `.pen`, Tailwind, or any host document format.
+Licensed under the **Apache-2.0** license.
 
-## Architecture Boundary
+## Scope
 
-- **Depends on:** `fastyrusty/ui8kit` (Apache-2.0)
-- **Consumed by:** host applications such as [`fastyrusty/layouter`](https://github.com/fastyrusty/layouter) (GPL-3.0)
-- **Owns:** 3-panel `Workbench` shell, 12 headless panel primitives, `NumberField` math/scrub/wheel mechanics, `CommandRegistry` + `UndoStack`, `ThemeMode::System | Light | Dark` tokens, and i18n hooks (`en` default; optional locales in Settings).
-- **Never owns:** file codecs, styling frameworks (Tailwind), design tokens of the user's document, or cloud/collaboration networking.
+- Implements the strict UI8Kit **8+4 px** workbench shell (`TopBar`, `LeftDock`, `CanvasViewport`, fixed `FloatingBottomToolbar`, `RightDock`) specified in [`docs/DESIGN_CONTRACT.md`](docs/DESIGN_CONTRACT.md).
+- Provides all **12 headless panel primitives**: `Workbench`, `Toolbar`, `PageList`, `LayerTree`, `PropertySection`, `PropertyList`, `NumberField` (`field_math` + `scrub` + `wheel`), `SegmentedControl`, `ColorPicker`, `FillPicker`, `FontPicker`, and `Popover` / `ComboMenu`.
+- Provides `CommandRegistry` + `UndoStack` with drag/scrub coalescing.
+- Supports `ThemeMode::{System, Light, Dark}` with semantic `CanvasPalette` roles.
+- Contains **no** file-format codecs (`.fig`, `.figcraft`, `.sketch`, `.pen`), CSS frameworks, or design-system tokens.
 
-## Specifications
+## Verification
 
-- [Design & Panel Contract](docs/DESIGN_CONTRACT.md) — 8+4 px grid geometry, 3-panel `Workbench`, floating bottom canvas toolbar, 12 headless primitives, inspector `property_rows`, `ThemeMode`, and command bus.
-- [Curated Icon Manifest](docs/ICONS.md) — Phosphor Icons (MIT) `regular`/`fill` pairs and custom editor SVG slots (`specs/icons.json`).
-
-## License
-
-Apache License 2.0. See [LICENSE](LICENSE).
+```bash
+bash scripts/check-english.sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
