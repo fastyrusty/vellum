@@ -127,21 +127,38 @@ where
         },
         quad(palette.panel_border, 1.0, palette.panel_border, 0, 0),
     );
+    let title_w = if wb.primary_action.is_some() { 112 } else { 200 };
     scene.push(
         Rect {
             x: 16,
             y: 8,
-            w: 200,
+            w: title_w,
             h: 24,
         },
         label(&wb.title, palette.panel_text, Face::Label, Align::Left),
     );
 
+    if let Some((action_id, action_label)) = &wb.primary_action {
+        let btn_w = ((action_label.len() as i32) * 7 + 20).clamp(76, 136);
+        let btn_rect = Rect {
+            x: 136,
+            y: 6,
+            w: btn_w,
+            h: 28,
+        };
+        scene.push(btn_rect, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+        scene.push(
+            btn_rect,
+            label(action_label.clone(), palette.panel_text, Face::Caption, Align::Center),
+        );
+        scene.push_hit(btn_rect, action_id.clone());
+    }
+
     // Optional TopBar status badge (e.g. missing fonts indicator)
     if let Some(badge) = &wb.status_badge {
         let badge_w = ((badge.len() as i32) * 7 + 20).clamp(112, 260);
         let badge_rect = Rect {
-            x: (width - 176 - badge_w).max(224),
+            x: (width - 176 - badge_w).max(244),
             y: 6,
             w: badge_w,
             h: 28,
