@@ -30,6 +30,13 @@ pub struct Workbench {
     pub show_alignment_bar: bool,
     pub inspector: Vec<PropertySection>,
     pub active_popover: Option<Popover>,
+    pub top_menus: Vec<TopMenu>,
+    pub open_top_menu: Option<String>,
+    pub context_menu: Option<PopupMenu>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub focused_field: Option<String>,
+    pub focused_field_text: String,
 }
 
 impl Default for Workbench {
@@ -62,6 +69,13 @@ impl Workbench {
             show_alignment_bar: false,
             inspector: Vec::new(),
             active_popover: None,
+            top_menus: Vec::new(),
+            open_top_menu: None,
+            context_menu: None,
+            can_undo: false,
+            can_redo: false,
+            focused_field: None,
+            focused_field_text: String::new(),
         }
     }
 
@@ -71,6 +85,11 @@ impl Workbench {
 
     pub fn cycle_theme_mode(&mut self) {
         self.theme_mode = self.theme_mode.next();
+    }
+
+    pub fn close_menus(&mut self) {
+        self.open_top_menu = None;
+        self.context_menu = None;
     }
 
     pub fn layout(&self, width: i32, height: i32) -> WorkbenchLayout {
@@ -774,5 +793,79 @@ impl Popover {
             y = (self.anchor.y - h - 4).max(margin);
         }
         Rect { x, y, w, h }
+    }
+}
+
+// 13. TopBar dropdown menus & right-click context menus (domain-agnostic)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuEntry {
+    pub id: String,
+    pub label: String,
+    pub shortcut: Option<String>,
+    pub separator_before: bool,
+    pub danger: bool,
+    pub disabled: bool,
+}
+
+impl MenuEntry {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            shortcut: None,
+            separator_before: false,
+            danger: false,
+            disabled: false,
+        }
+    }
+
+    pub fn shortcut(mut self, key: impl Into<String>) -> Self {
+        self.shortcut = Some(key.into());
+        self
+    }
+
+    pub fn separator(mut self) -> Self {
+        self.separator_before = true;
+        self
+    }
+
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopMenu {
+    pub id: String,
+    pub label: String,
+    pub entries: Vec<MenuEntry>,
+}
+
+impl TopMenu {
+    pub fn new(id: impl Into<String>, label: impl Into<String>, entries: Vec<MenuEntry>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            entries,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PopupMenu {
+    pub x: i32,
+    pub y: i32,
+    pub entries: Vec<MenuEntry>,
+}
+
+impl PopupMenu {
+    pub fn new(x: i32, y: i32, entries: Vec<MenuEntry>) -> Self {
+        Self { x, y, entries }
     }
 }

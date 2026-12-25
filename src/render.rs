@@ -41,7 +41,7 @@ pub fn build_workbench_scene_with_canvas<F>(
     wb: &Workbench,
     width: i32,
     height: i32,
-    _interaction: &Interaction,
+    interaction: &Interaction,
     paint_canvas: F,
 ) -> Scene
 where
@@ -108,21 +108,98 @@ where
         },
         quad(palette.panel_border, 1.0, palette.panel_border, 0, 0),
     );
-    let title_w = if wb.primary_action.is_some() { 112 } else { 200 };
+    let title_w = if !wb.top_menus.is_empty() {
+        116
+    } else if wb.primary_action.is_some() {
+        112
+    } else {
+        200
+    };
+    let title_rect = Rect {
+        x: 16,
+        y: 8,
+        w: title_w,
+        h: 24,
+    };
     scene.push(
-        Rect {
-            x: 16,
-            y: 8,
-            w: title_w,
-            h: 24,
-        },
+        title_rect,
         label(&wb.title, palette.panel_text, Face::Label, Align::Left),
     );
+    scene.push_hit(title_rect, "wb.home");
+
+    let mut top_cursor_x = title_rect.x + title_rect.w + 8;
+    let mut open_dropdown: Option<(i32, i32, &[crate::primitives::MenuEntry])> = None;
+    for menu in &wb.top_menus {
+        let mw = ((menu.label.len() as i32) * 7 + 16).clamp(44, 112);
+        let mrect = Rect {
+            x: top_cursor_x,
+            y: 6,
+            w: mw,
+            h: 28,
+        };
+        let hit_id = format!("menu.top.{}", menu.id);
+        let is_open = wb.open_top_menu.as_deref() == Some(menu.id.as_str());
+        let is_hover = interaction.hover == hit_id;
+        if is_open || is_hover {
+            let bg = if is_open { active_row_bg } else { input_bg };
+            scene.push(mrect, quad(bg, 1.0, palette.panel_border, 1, 6));
+        }
+        scene.push(
+            mrect,
+            label(menu.label.clone(), palette.panel_text, Face::Caption, Align::Center),
+        );
+        scene.push_hit(mrect, hit_id);
+        if is_open {
+            open_dropdown = Some((mrect.x, layout.top_bar.h + 4, menu.entries.as_slice()));
+        }
+        top_cursor_x += mw + 4;
+    }
+
+    // Undo / Redo buttons in TopBar
+    let undo_rect = Rect {
+        x: (top_cursor_x + 4).max(136),
+        y: 6,
+        w: 28,
+        h: 28,
+    };
+    scene.push(undo_rect, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+    scene.push(
+        undo_rect,
+        label(
+            "<",
+            if wb.can_undo { palette.panel_text } else { palette.panel_muted },
+            Face::Caption,
+            Align::Center,
+        ),
+    );
+    if wb.can_undo {
+        scene.push_hit(undo_rect, "wb.undo");
+    }
+
+    let redo_rect = Rect {
+        x: undo_rect.x + 32,
+        y: 6,
+        w: 28,
+        h: 28,
+    };
+    scene.push(redo_rect, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+    scene.push(
+        redo_rect,
+        label(
+            ">",
+            if wb.can_redo { palette.panel_text } else { palette.panel_muted },
+            Face::Caption,
+            Align::Center,
+        ),
+    );
+    if wb.can_redo {
+        scene.push_hit(redo_rect, "wb.redo");
+    }
 
     if let Some((action_id, action_label)) = &wb.primary_action {
         let btn_w = ((action_label.len() as i32) * 7 + 20).clamp(76, 136);
         let btn_rect = Rect {
-            x: 136,
+            x: redo_rect.x + 36,
             y: 6,
             w: btn_w,
             h: 28,
@@ -295,11 +372,17 @@ where
             if selected {
                 scene.push(row, quad(active_row_bg, 1.0, palette.primary, 1, 6));
             }
-            let indent = (node.depth as i32) * 16;
-            let icon_rect = Rect {
-                x: row.x + 8 + indent,
+            let indent = ((node.depth as i32) * 12).min(96);
+            let chev_rect = Rect {
+                x: row.x + 4 + indent,
                 y: row.y + 4,
-                w: 24,
+                w: 16,
+                h: 24,
+            };
+            let icon_rect = Rect {
+                x: chev_rect.x + 16,
+                y: row.y + 4,
+                w: 20,
                 h: 24,
             };
             let fg = if selected {
@@ -307,12 +390,23 @@ where
             } else {
                 palette.panel_muted
             };
-            scene.push_icon(icon_rect, &node.icon, 16, fg);
+            if node.expandable {
+                scene.push(
+                    chev_rect,
+                    label(
+                        if node.expanded { "v" } else { ">" },
+                        palette.panel_muted,
+                        Face::Caption,
+                        Align::Center,
+                    ),
+                );
+            }
+            scene.push_icon(icon_rect, &node.icon, 15, fg);
             scene.push(
                 Rect {
-                    x: icon_rect.x + 28,
+                    x: icon_rect.x + 24,
                     y: row.y,
-                    w: (row.w - 64 - indent).max(24),
+                    w: (row.w - 72 - indent).max(24),
                     h: row.h,
                 },
                 label(&node.name, palette.panel_text, Face::Caption, Align::Left),
@@ -326,6 +420,9 @@ where
             let eye_icon = if node.visible { "eye" } else { "eye-slash" };
             scene.push_icon(eye_rect, eye_icon, 14, palette.panel_muted);
             scene.push_hit(row, format!("layer.{}", node.id));
+            if node.expandable {
+                scene.push_hit(chev_rect, format!("layer_toggle.{}", node.id));
+            }
             scene.push_hit(eye_rect, format!("layer_eye.{}", node.id));
             y += 32;
         }
@@ -470,7 +567,9 @@ where
                                 w: col_w,
                                 h: 28,
                             };
-                            scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                            let is_focused = wb.focused_field.as_deref() == Some(field.id.as_str());
+                            let f_edge = if is_focused { palette.primary } else { palette.panel_border };
+                            scene.push(box_r, quad(input_bg, 1.0, f_edge, 1, 6));
                             scene.push(
                                 Rect {
                                     x: fx + 8,
@@ -480,6 +579,11 @@ where
                                 },
                                 label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
                             );
+                            let val_text = if is_focused {
+                                format!("{}|", wb.focused_field_text)
+                            } else {
+                                field.formatted()
+                            };
                             scene.push(
                                 Rect {
                                     x: fx + 36,
@@ -488,7 +592,7 @@ where
                                     h: 28,
                                 },
                                 label(
-                                    field.formatted(),
+                                    val_text,
                                     palette.panel_text,
                                     Face::Caption,
                                     Align::Right,
@@ -505,7 +609,9 @@ where
                             w: inner_w,
                             h: 28,
                         };
-                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        let is_focused = wb.focused_field.as_deref() == Some(field.id.as_str());
+                        let f_edge = if is_focused { palette.primary } else { palette.panel_border };
+                        scene.push(box_r, quad(input_bg, 1.0, f_edge, 1, 6));
                         scene.push(
                             Rect {
                                 x: box_r.x + 8,
@@ -515,6 +621,11 @@ where
                             },
                             label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
                         );
+                        let val_text = if is_focused {
+                            format!("{}|", wb.focused_field_text)
+                        } else {
+                            field.formatted()
+                        };
                         scene.push(
                             Rect {
                                 x: box_r.x + 32,
@@ -523,7 +634,7 @@ where
                                 h: 28,
                             },
                             label(
-                                field.formatted(),
+                                val_text,
                                 palette.panel_text,
                                 Face::Caption,
                                 Align::Right,
@@ -632,6 +743,7 @@ where
                                     },
                                     label(format!("{pct}%"), palette.panel_muted, Face::Caption, Align::Right),
                                 );
+                                scene.push_hit(box_r, format!("fill.{}", layer.id));
                                 let eye_r = Rect {
                                     x: box_r.x + inner_w - 22,
                                     y: box_r.y + 4,
@@ -850,6 +962,144 @@ where
         bx += TOOL_BUTTON_SIZE + 4;
     }
 
+    // 6. TopBar Dropdown Menu & Right-Click Context Menu (highest z-order)
+    if let Some((mx, my, entries)) = open_dropdown {
+        paint_popup_menu(
+            &mut scene,
+            mx,
+            my,
+            entries,
+            width,
+            height,
+            &palette,
+            active_row_bg,
+            interaction,
+        );
+    }
+    if let Some(ctx) = &wb.context_menu {
+        paint_popup_menu(
+            &mut scene,
+            ctx.x,
+            ctx.y,
+            &ctx.entries,
+            width,
+            height,
+            &palette,
+            active_row_bg,
+            interaction,
+        );
+    }
+
     scene
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_popup_menu(
+    scene: &mut Scene,
+    anchor_x: i32,
+    anchor_y: i32,
+    entries: &[crate::primitives::MenuEntry],
+    viewport_w: i32,
+    viewport_h: i32,
+    palette: &CanvasPalette,
+    hover_bg: u32,
+    interaction: &Interaction,
+) {
+    if entries.is_empty() {
+        return;
+    }
+    let row_h = 28;
+    let sep_h = 9;
+    let pad = 6;
+    let menu_w = 224;
+    let mut menu_h = pad * 2;
+    for (idx, e) in entries.iter().enumerate() {
+        if e.separator_before && idx > 0 {
+            menu_h += sep_h;
+        }
+        menu_h += row_h;
+    }
+    let margin = 8;
+    let x = anchor_x.clamp(margin, (viewport_w - menu_w - margin).max(margin));
+    let y = anchor_y.clamp(margin, (viewport_h - menu_h - margin).max(margin));
+    let box_r = Rect {
+        x,
+        y,
+        w: menu_w,
+        h: menu_h,
+    };
+
+    // Subtle elevation shadow + surface
+    scene.push(
+        Rect {
+            x: box_r.x,
+            y: box_r.y + 4,
+            w: box_r.w,
+            h: box_r.h,
+        },
+        quad(0x000000, 0.22, 0x000000, 0, 8),
+    );
+    scene.push(
+        box_r,
+        quad(palette.popover_surface, 1.0, palette.panel_border, 1, 8),
+    );
+
+    let mut cy = box_r.y + pad;
+    for (idx, entry) in entries.iter().enumerate() {
+        if entry.separator_before && idx > 0 {
+            scene.push(
+                Rect {
+                    x: box_r.x + 8,
+                    y: cy + 4,
+                    w: box_r.w - 16,
+                    h: 1,
+                },
+                quad(palette.panel_border, 0.8, palette.panel_border, 0, 0),
+            );
+            cy += sep_h;
+        }
+        let row = Rect {
+            x: box_r.x + 4,
+            y: cy,
+            w: box_r.w - 8,
+            h: row_h,
+        };
+        let hit_id = format!("menu.item.{}", entry.id);
+        let hovered = !entry.disabled && interaction.hover == hit_id;
+        if hovered {
+            scene.push(row, quad(hover_bg, 1.0, hover_bg, 0, 6));
+        }
+        let text_color = if entry.disabled {
+            palette.panel_muted
+        } else if entry.danger {
+            0xDC2626
+        } else {
+            palette.panel_text
+        };
+        scene.push(
+            Rect {
+                x: row.x + 10,
+                y: row.y,
+                w: row.w - 72,
+                h: row.h,
+            },
+            label(entry.label.clone(), text_color, Face::Caption, Align::Left),
+        );
+        if let Some(sc) = &entry.shortcut {
+            scene.push(
+                Rect {
+                    x: row.x + row.w - 64,
+                    y: row.y,
+                    w: 56,
+                    h: row.h,
+                },
+                label(sc.clone(), palette.panel_muted, Face::Caption, Align::Right),
+            );
+        }
+        if !entry.disabled {
+            scene.push_hit(row, hit_id);
+        }
+        cy += row_h;
+    }
 }
 
