@@ -469,16 +469,16 @@ where
                                 Rect {
                                     x: fx + 8,
                                     y,
-                                    w: 20,
+                                    w: 28,
                                     h: 28,
                                 },
                                 label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
                             );
                             scene.push(
                                 Rect {
-                                    x: fx + 28,
+                                    x: fx + 36,
                                     y,
-                                    w: col_w - 36,
+                                    w: col_w - 44,
                                     h: 28,
                                 },
                                 label(
