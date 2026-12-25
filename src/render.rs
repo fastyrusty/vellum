@@ -294,7 +294,13 @@ where
         );
         y += 32;
 
+        let layers_top = y;
+        y -= wb.layers_scroll.max(0);
         for node in &wb.layers.nodes {
+            if y + 32 <= layers_top {
+                y += 32;
+                continue;
+            }
             if y + 32 > height {
                 break;
             }
@@ -339,6 +345,7 @@ where
             let eye_icon = if node.visible { "eye" } else { "eye-slash" };
             scene.push_icon(eye_rect, eye_icon, 14, palette.panel_muted);
             scene.push_hit(row, format!("layer.{}", node.id));
+            scene.push_hit(eye_rect, format!("layer_eye.{}", node.id));
             y += 32;
         }
     }
@@ -423,6 +430,7 @@ where
             y += 40;
         }
 
+        y -= wb.inspector_scroll.max(0);
         for (idx, section) in wb.inspector.iter().enumerate() {
             if y + 32 > height {
                 break;
