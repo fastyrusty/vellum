@@ -1,0 +1,73 @@
+{
+  "version": "1.0.0",
+  "source": {
+    "name": "Phosphor Icons",
+    "repository": "https://github.com/phosphor-icons/core",
+    "license": "MIT",
+    "weights": ["regular", "fill"],
+    "renderSizes": [16, 20]
+  },
+  "workbench": [
+    "cursor",
+    "hand",
+    "magnifying-glass",
+    "magnifying-glass-plus",
+    "magnifying-glass-minus",
+    "stack",
+    "files",
+    "file-plus",
+    "eye",
+    "eye-slash",
+    "lock-simple",
+    "lock-simple-open",
+    "plus",
+    "minus",
+    "x",
+    "check",
+    "caret-right",
+    "caret-down",
+    "dots-three",
+    "gear-six",
+    "sun",
+    "moon",
+    "monitor",
+    "arrow-counter-clockwise",
+    "arrow-clockwise",
+    "trash",
+    "copy",
+    "sidebar-simple",
+    "sliders-horizontal",
+    "palette",
+    "eyedropper",
+    "export",
+    "folder-open",
+    "floppy-disk"
+  ],
+  "alignment": [
+    "align-left",
+    "align-center-horizontal",
+    "align-right",
+    "align-top",
+    "align-center-vertical",
+    "align-bottom",
+    "link-simple",
+    "link-simple-break"
+  ],
+  "layouterTools": [
+    "rectangle",
+    "text-t",
+    "frame-corners",
+    "text-align-left",
+    "text-align-center",
+    "text-align-right",
+    "corners-out",
+    "drop-half-bottom"
+  ],
+  "customEditorSlots": [
+    "auto-layout-hug",
+    "auto-layout-fill",
+    "constraints-box",
+    "component-diamond",
+    "instance-diamond"
+  ]
+}
