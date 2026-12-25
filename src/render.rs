@@ -137,6 +137,23 @@ where
         label(&wb.title, palette.panel_text, Face::Label, Align::Left),
     );
 
+    // Optional TopBar status badge (e.g. missing fonts indicator)
+    if let Some(badge) = &wb.status_badge {
+        let badge_w = ((badge.len() as i32) * 7 + 20).clamp(112, 260);
+        let badge_rect = Rect {
+            x: (width - 176 - badge_w).max(224),
+            y: 6,
+            w: badge_w,
+            h: 28,
+        };
+        scene.push(badge_rect, quad(0xFEF3C7, 1.0, 0xF59E0B, 1, 6));
+        scene.push(
+            badge_rect,
+            label(badge.clone(), 0x92400E, Face::Caption, Align::Center),
+        );
+        scene.push_hit(badge_rect, "wb.status_badge");
+    }
+
     // Zoom pill, ThemeMode button, Settings button
     let zoom_rect = Rect {
         x: width - 168,
@@ -323,11 +340,77 @@ where
         );
 
         let mut y = right.y + 8;
+        let inner_w = right.w - 32;
+
+        // Inspector TabBar (32px height, 4px inner pad, 6px active pill radius)
+        if !wb.inspector_tabs.is_empty() {
+            let tab_bar = Rect {
+                x: right.x + 16,
+                y,
+                w: inner_w,
+                h: 32,
+            };
+            scene.push(tab_bar, quad(input_bg, 1.0, palette.panel_border, 1, 8));
+            let count = wb.inspector_tabs.len() as i32;
+            let seg_w = ((inner_w - 8) / count.max(1)).max(40);
+            for (ti, (tid, tlabel)) in wb.inspector_tabs.iter().enumerate() {
+                let seg = Rect {
+                    x: tab_bar.x + 4 + (ti as i32) * seg_w,
+                    y: tab_bar.y + 4,
+                    w: seg_w,
+                    h: 24,
+                };
+                let active = *tid == wb.active_inspector_tab;
+                if active {
+                    scene.push(
+                        seg,
+                        quad(palette.panel_surface, 1.0, palette.panel_border, 1, 6),
+                    );
+                }
+                scene.push(
+                    seg,
+                    label(
+                        tlabel.clone(),
+                        if active { palette.panel_text } else { palette.panel_muted },
+                        Face::Caption,
+                        Align::Center,
+                    ),
+                );
+                scene.push_hit(seg, format!("inspector.tab.{tid}"));
+            }
+            y += 40;
+        }
+
+        // AlignmentBar (32px height, 6 alignment icons, 24x24 hit targets)
+        if wb.show_alignment_bar && wb.active_inspector_tab == "design" {
+            let align_icons = [
+                ("align.left", "align-left"),
+                ("align.center_h", "align-center-horizontal"),
+                ("align.right", "align-right"),
+                ("align.top", "align-top"),
+                ("align.center_v", "align-center-vertical"),
+                ("align.bottom", "align-bottom"),
+            ];
+            let step = (inner_w - 24) / 5;
+            for (ai, (aid, icon_name)) in align_icons.iter().enumerate() {
+                let btn = Rect {
+                    x: right.x + 16 + (ai as i32) * step,
+                    y: y + 4,
+                    w: 24,
+                    h: 24,
+                };
+                scene.push(btn, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                scene.push_icon(btn, icon_name, 14, palette.panel_text);
+                scene.push_hit(btn, *aid);
+            }
+            y += 40;
+        }
+
         for (idx, section) in wb.inspector.iter().enumerate() {
             if y + 32 > height {
                 break;
             }
-            if idx > 0 {
+            if idx > 0 || !wb.inspector_tabs.is_empty() {
                 scene.push(
                     Rect {
                         x: right.x + 1,
@@ -343,16 +426,26 @@ where
                 Rect {
                     x: right.x + 16,
                     y,
-                    w: right.w - 32,
+                    w: right.w - 60,
                     h: 24,
                 },
                 label(&section.title, palette.panel_text, Face::Label, Align::Left),
             );
+            if let Some(add_id) = &section.add_action_id {
+                let plus_r = Rect {
+                    x: right.x + right.w - 40,
+                    y,
+                    w: 24,
+                    h: 24,
+                };
+                scene.push(plus_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                scene.push_icon(plus_r, "plus", 14, palette.panel_text);
+                scene.push_hit(plus_r, add_id.clone());
+            }
             y += 32;
             if section.collapsed {
                 continue;
             }
-            let inner_w = right.w - 32;
             for row in &section.list.rows {
                 if y + 36 > height {
                     break;
@@ -441,55 +534,114 @@ where
                             h: 28,
                         };
                         scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
-                        scene.push(
-                            Rect {
-                                x: box_r.x + 8,
-                                y,
-                                w: inner_w - 16,
-                                h: 28,
-                            },
-                            label(
-                                format!("{lbl}: {}", control.active_id),
-                                palette.panel_text,
-                                Face::Caption,
-                                Align::Left,
-                            ),
-                        );
+                        let count = control.options.len().max(1) as i32;
+                        let seg_w = ((inner_w - 8) / count).max(24);
+                        for (oi, opt) in control.options.iter().enumerate() {
+                            let seg = Rect {
+                                x: box_r.x + 4 + (oi as i32) * seg_w,
+                                y: box_r.y + 4,
+                                w: seg_w,
+                                h: 20,
+                            };
+                            let active = opt.id == control.active_id;
+                            if active {
+                                scene.push(
+                                    seg,
+                                    quad(palette.panel_surface, 1.0, palette.panel_border, 1, 4),
+                                );
+                            }
+                            scene.push(
+                                seg,
+                                label(
+                                    opt.label.clone(),
+                                    if active { palette.panel_text } else { palette.panel_muted },
+                                    Face::Caption,
+                                    Align::Center,
+                                ),
+                            );
+                            scene.push_hit(seg, format!("seg.{lbl}.{}", opt.id));
+                        }
                         y += 36;
                     }
                     PropertyRow::Fills(fills) => {
-                        let box_r = Rect {
-                            x: right.x + 16,
-                            y,
-                            w: inner_w,
-                            h: 28,
-                        };
-                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
-                        if let Some(first) = fills.layers.first() {
+                        if fills.layers.is_empty() {
+                            let box_r = Rect {
+                                x: right.x + 16,
+                                y,
+                                w: inner_w,
+                                h: 28,
+                            };
+                            scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
                             scene.push(
                                 Rect {
-                                    x: box_r.x + 6,
-                                    y: box_r.y + 6,
-                                    w: 16,
-                                    h: 16,
-                                },
-                                quad(first.color.to_rgb_u32(), 1.0, palette.panel_border, 1, 4),
-                            );
-                            let name = first
-                                .token_name
-                                .clone()
-                                .unwrap_or_else(|| first.color.to_hex());
-                            scene.push(
-                                Rect {
-                                    x: box_r.x + 28,
+                                    x: box_r.x + 8,
                                     y,
-                                    w: inner_w - 36,
+                                    w: inner_w - 16,
                                     h: 28,
                                 },
-                                label(name, palette.panel_text, Face::Caption, Align::Left),
+                                label("None", palette.panel_muted, Face::Caption, Align::Left),
                             );
+                            y += 36;
+                        } else {
+                            for layer in &fills.layers {
+                                if y + 36 > height {
+                                    break;
+                                }
+                                let box_r = Rect {
+                                    x: right.x + 16,
+                                    y,
+                                    w: inner_w,
+                                    h: 28,
+                                };
+                                scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                                scene.push(
+                                    Rect {
+                                        x: box_r.x + 6,
+                                        y: box_r.y + 6,
+                                        w: 16,
+                                        h: 16,
+                                    },
+                                    quad(layer.color.to_rgb_u32(), 1.0, palette.panel_border, 1, 4),
+                                );
+                                let name = layer
+                                    .token_name
+                                    .clone()
+                                    .unwrap_or_else(|| layer.color.to_hex());
+                                scene.push(
+                                    Rect {
+                                        x: box_r.x + 28,
+                                        y,
+                                        w: inner_w - 84,
+                                        h: 28,
+                                    },
+                                    label(name, palette.panel_text, Face::Caption, Align::Left),
+                                );
+                                let pct = ((layer.color.a as f32 / 255.0) * 100.0).round() as i32;
+                                scene.push(
+                                    Rect {
+                                        x: box_r.x + inner_w - 56,
+                                        y,
+                                        w: 32,
+                                        h: 28,
+                                    },
+                                    label(format!("{pct}%"), palette.panel_muted, Face::Caption, Align::Right),
+                                );
+                                let eye_r = Rect {
+                                    x: box_r.x + inner_w - 22,
+                                    y: box_r.y + 4,
+                                    w: 20,
+                                    h: 20,
+                                };
+                                scene.push_icon(
+                                    eye_r,
+                                    if layer.visible { "eye" } else { "eye-slash" },
+                                    13,
+                                    palette.panel_muted,
+                                );
+                                scene.push_hit(box_r, format!("fill.{}", layer.id));
+                                y += 36;
+                            }
                         }
-                        y += 36;
                     }
                     PropertyRow::Font(font) => {
                         let box_r = Rect {
@@ -503,17 +655,109 @@ where
                             Rect {
                                 x: box_r.x + 8,
                                 y,
-                                w: inner_w - 16,
+                                w: inner_w - 64,
                                 h: 28,
                             },
-                            label(
-                                format!("{} · {}", font.family, font.size.formatted()),
-                                palette.panel_text,
-                                Face::Caption,
-                                Align::Left,
-                            ),
+                            label(font.family.clone(), palette.panel_text, Face::Caption, Align::Left),
                         );
+                        scene.push(
+                            Rect {
+                                x: box_r.x + inner_w - 56,
+                                y,
+                                w: 48,
+                                h: 28,
+                            },
+                            label(font.weight.clone(), palette.panel_muted, Face::Caption, Align::Right),
+                        );
+                        scene.push_hit(box_r, "font.family");
                         y += 36;
+                        if y + 36 <= height {
+                            let col_w = (inner_w - 8) / 2;
+                            for (ci, field) in [&font.size, &font.line_height].into_iter().enumerate() {
+                                let fx = right.x + 16 + (ci as i32) * (col_w + 8);
+                                let fbox = Rect { x: fx, y, w: col_w, h: 28 };
+                                scene.push(fbox, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                                scene.push(
+                                    Rect { x: fx + 8, y, w: 22, h: 28 },
+                                    label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
+                                );
+                                scene.push(
+                                    Rect { x: fx + 30, y, w: col_w - 38, h: 28 },
+                                    label(field.formatted(), palette.panel_text, Face::Caption, Align::Right),
+                                );
+                                scene.push_hit(fbox, format!("field.{}", field.id));
+                            }
+                            y += 36;
+                        }
+                    }
+                    PropertyRow::Toggle { id, label: lbl, value } => {
+                        let row_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 28,
+                        };
+                        scene.push(
+                            Rect { x: row_r.x, y, w: inner_w - 40, h: 28 },
+                            label(lbl.clone(), palette.panel_text, Face::Caption, Align::Left),
+                        );
+                        let track = Rect {
+                            x: row_r.x + inner_w - 32,
+                            y: y + 6,
+                            w: 32,
+                            h: 16,
+                        };
+                        let track_bg = if *value { palette.selection_stroke } else { input_bg };
+                        scene.push(track, quad(track_bg, 1.0, palette.panel_border, 1, 8));
+                        let knob_x = if *value { track.x + 18 } else { track.x + 2 };
+                        scene.push(
+                            Rect { x: knob_x, y: track.y + 2, w: 12, h: 12 },
+                            quad(0xffffff, 1.0, palette.panel_border, 0, 6),
+                        );
+                        scene.push_hit(row_r, format!("toggle.{id}"));
+                        y += 36;
+                    }
+                    PropertyRow::Dropdown { id, label: lbl, value } => {
+                        let box_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 28,
+                        };
+                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        scene.push(
+                            Rect { x: box_r.x + 8, y, w: inner_w / 2 - 8, h: 28 },
+                            label(lbl.clone(), palette.panel_muted, Face::Caption, Align::Left),
+                        );
+                        scene.push(
+                            Rect { x: box_r.x + inner_w / 2, y, w: inner_w / 2 - 8, h: 28 },
+                            label(value.clone(), palette.panel_text, Face::Caption, Align::Right),
+                        );
+                        scene.push_hit(box_r, format!("dropdown.{id}"));
+                        y += 36;
+                    }
+                    PropertyRow::ActionButton { id, label: lbl, primary } => {
+                        let btn_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 32,
+                        };
+                        if *primary {
+                            scene.push(btn_r, quad(palette.primary, 1.0, palette.primary, 0, 8));
+                            scene.push(
+                                btn_r,
+                                label(lbl.clone(), palette.primary_foreground, Face::Label, Align::Center),
+                            );
+                        } else {
+                            scene.push(btn_r, quad(input_bg, 1.0, palette.panel_border, 1, 8));
+                            scene.push(
+                                btn_r,
+                                label(lbl.clone(), palette.panel_text, Face::Label, Align::Center),
+                            );
+                        }
+                        scene.push_hit(btn_r, id.clone());
+                        y += 40;
                     }
                     PropertyRow::Readout {
                         value,

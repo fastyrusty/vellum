@@ -21,6 +21,10 @@ pub struct Workbench {
     pub toolbar: Toolbar,
     pub pages: PageList,
     pub layers: LayerTree,
+    pub status_badge: Option<String>,
+    pub inspector_tabs: Vec<(String, String)>,
+    pub active_inspector_tab: String,
+    pub show_alignment_bar: bool,
     pub inspector: Vec<PropertySection>,
     pub active_popover: Option<Popover>,
 }
@@ -46,6 +50,10 @@ impl Workbench {
             toolbar: Toolbar::default(),
             pages: PageList::default(),
             layers: LayerTree::default(),
+            status_badge: None,
+            inspector_tabs: Vec::new(),
+            active_inspector_tab: "design".into(),
+            show_alignment_bar: false,
             inspector: Vec::new(),
             active_popover: None,
         }
@@ -364,6 +372,21 @@ pub enum PropertyRow {
         action_id: String,
         action_label: String,
     },
+    Toggle {
+        id: String,
+        label: String,
+        value: bool,
+    },
+    Dropdown {
+        id: String,
+        label: String,
+        value: String,
+    },
+    ActionButton {
+        id: String,
+        label: String,
+        primary: bool,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -376,6 +399,7 @@ pub struct PropertySection {
     pub id: String,
     pub title: String,
     pub collapsed: bool,
+    pub add_action_id: Option<String>,
     pub list: PropertyList,
 }
 
@@ -385,8 +409,14 @@ impl PropertySection {
             id: id.into(),
             title: title.into(),
             collapsed: false,
+            add_action_id: None,
             list: PropertyList::default(),
         }
+    }
+
+    pub fn with_add_action(mut self, action_id: impl Into<String>) -> Self {
+        self.add_action_id = Some(action_id.into());
+        self
     }
 }
 
