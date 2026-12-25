@@ -55,59 +55,21 @@ where
 
     let mut scene = Scene::new(width, height);
 
-    // 1. Canvas backdrop + 64px major / 16px minor blueprint grid
-    scene.push(
-        layout.canvas,
-        quad(palette.canvas_bg, 1.0, palette.canvas_bg, 0, 0),
-    );
-    let cx0 = layout.canvas.x;
-    let cy0 = layout.canvas.y;
-    let cx1 = cx0 + layout.canvas.w;
-    let cy1 = cy0 + layout.canvas.h;
-    let mut gx = cx0 + 64;
-    while gx < cx1 {
+    // 1. Canvas backdrop + 64px major / 16px minor blueprint grid cached as a single Bitmap
+    // (reduces ~1,800-8,000 per-frame Draw::Quad commands to 1 cached Draw::Image).
+    if let Some(grid_bmp) = cached_canvas_grid(
+        layout.canvas.w,
+        layout.canvas.h,
+        palette.canvas_bg,
+        palette.canvas_grid_major,
+        palette.canvas_grid_minor,
+    ) {
+        scene.push(layout.canvas, Draw::Image(grid_bmp));
+    } else {
         scene.push(
-            Rect {
-                x: gx,
-                y: cy0,
-                w: 1,
-                h: layout.canvas.h,
-            },
-            quad(palette.canvas_grid_major, 0.55, palette.canvas_grid_major, 0, 0),
+            layout.canvas,
+            quad(palette.canvas_bg, 1.0, palette.canvas_bg, 0, 0),
         );
-        gx += 64;
-    }
-    let mut gy = cy0 + 64;
-    while gy < cy1 {
-        scene.push(
-            Rect {
-                x: cx0,
-                y: gy,
-                w: layout.canvas.w,
-                h: 1,
-            },
-            quad(palette.canvas_grid_major, 0.55, palette.canvas_grid_major, 0, 0),
-        );
-        gy += 64;
-    }
-    let mut dx = cx0 + 16;
-    while dx < cx1 {
-        let mut dy = cy0 + 16;
-        while dy < cy1 {
-            if (dx - cx0) % 64 != 0 && (dy - cy0) % 64 != 0 {
-                scene.push(
-                    Rect {
-                        x: dx,
-                        y: dy,
-                        w: 1,
-                        h: 1,
-                    },
-                    quad(palette.canvas_grid_minor, 0.85, palette.canvas_grid_minor, 0, 0),
-                );
-            }
-            dy += 16;
-        }
-        dx += 16;
     }
 
     // Host canvas scene overlay (nodes, selection handles, guides)
@@ -870,4 +832,93 @@ where
     }
 
     scene
+}
+
+fn blend_rgb(bg: u32, fg: u32, alpha: f32) -> [u8; 4] {
+    let br = ((bg >> 16) & 0xff) as f32;
+    let bg_c = ((bg >> 8) & 0xff) as f32;
+    let bb = (bg & 0xff) as f32;
+    let fr = ((fg >> 16) & 0xff) as f32;
+    let fg_c = ((fg >> 8) & 0xff) as f32;
+    let fb = (fg & 0xff) as f32;
+    let inv = 1.0 - alpha;
+    [
+        (fr * alpha + br * inv).round() as u8,
+        (fg_c * alpha + bg_c * inv).round() as u8,
+        (fb * alpha + bb * inv).round() as u8,
+        255,
+    ]
+}
+
+fn cached_canvas_grid(
+    w: i32,
+    h: i32,
+    bg: u32,
+    major: u32,
+    minor: u32,
+) -> Option<ui8kit::Bitmap> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    type GridKey = (i32, i32, u32, u32, u32);
+    thread_local! {
+        static CACHE: std::cell::RefCell<Option<(GridKey, ui8kit::Bitmap)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let key = (w, h, bg, major, minor);
+    CACHE.with_borrow_mut(|slot| {
+        if let Some((k, bmp)) = slot.as_ref()
+            && *k == key
+        {
+            return Some(bmp.clone());
+        }
+        let uw = w as usize;
+        let uh = h as usize;
+        let bg_px = [
+            ((bg >> 16) & 0xff) as u8,
+            ((bg >> 8) & 0xff) as u8,
+            (bg & 0xff) as u8,
+            255u8,
+        ];
+        let major_px = blend_rgb(bg, major, 0.55);
+        let minor_px = blend_rgb(bg, minor, 0.85);
+        let mut pixels = vec![0u8; uw * uh * 4];
+        for px in pixels.as_chunks_mut::<4>().0 {
+            *px = bg_px;
+        }
+        let mut gy = 64usize;
+        while gy < uh {
+            let row = gy * uw * 4;
+            for gx in 0..uw {
+                let idx = row + gx * 4;
+                pixels[idx..idx + 4].copy_from_slice(&major_px);
+            }
+            gy += 64;
+        }
+        let mut gx = 64usize;
+        while gx < uw {
+            for y in 0..uh {
+                let idx = (y * uw + gx) * 4;
+                pixels[idx..idx + 4].copy_from_slice(&major_px);
+            }
+            gx += 64;
+        }
+        let mut dx = 16usize;
+        while dx < uw {
+            if !dx.is_multiple_of(64) {
+                let mut dy = 16usize;
+                while dy < uh {
+                    if !dy.is_multiple_of(64) {
+                        let idx = (dy * uw + dx) * 4;
+                        pixels[idx..idx + 4].copy_from_slice(&minor_px);
+                    }
+                    dy += 16;
+                }
+            }
+            dx += 16;
+        }
+        let bmp = ui8kit::Bitmap::new(w as u32, h as u32, pixels)?;
+        *slot = Some((key, bmp.clone()));
+        Some(bmp)
+    })
 }
