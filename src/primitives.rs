@@ -359,6 +359,11 @@ pub enum PropertyRow {
     },
     Fills(FillPicker),
     Font(FontPicker),
+    Readout {
+        value: String,
+        action_id: String,
+        action_label: String,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

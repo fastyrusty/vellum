@@ -1,189 +1,604 @@
-//! Portable UI8Kit Scene builder for Vellum Workbench + host canvas overlay.
+//! Portable UI8Kit Scene builder for Vellum Workbench with full surface separation,
+//! blueprint canvas grid, elevated floating bottom toolbar, and host canvas overlay hook.
 
 use crate::geometry::TOOL_BUTTON_SIZE;
 use crate::primitives::{PropertyRow, Workbench};
 use crate::theme::CanvasPalette;
-use ui8kit::{
-    Align, Area, Face, Interaction, Organism, Rect, Screen, Scene, UNIT, button, icon,
-    text,
-};
+use ui8kit::{Align, Draw, Face, Interaction, Rect, Role, Scene, ThemeMode};
 
-fn area_from_rect(r: Rect) -> Area {
-    Area::new(
-        (r.x / UNIT).max(0),
-        (r.y / UNIT).max(0),
-        (r.w / UNIT).max(1),
-        (r.h / UNIT).max(1),
-    )
+fn quad(fill: u32, opacity: f32, edge: u32, line: i32, radius: i32) -> Draw {
+    Draw::Quad {
+        color: fill,
+        opacity,
+        edge,
+        line,
+        radius,
+    }
 }
 
-/// Build a complete `ui8kit::Scene` for the workbench chrome in Light or Dark mode.
-/// Host apps (such as `layouter`) can append canvas draw commands onto the returned scene
-/// or pass an optional overlay callback.
+fn label(value: impl Into<String>, color: u32, face: Face, align: Align) -> Draw {
+    Draw::Text {
+        color,
+        value: value.into(),
+        face,
+        align,
+    }
+}
+
+/// Build a `ui8kit::Scene` for the workbench chrome without a custom canvas overlay.
 pub fn build_workbench_scene(
     wb: &Workbench,
     width: i32,
     height: i32,
     interaction: &Interaction,
 ) -> Scene {
+    build_workbench_scene_with_canvas(wb, width, height, interaction, |_, _, _| {})
+}
+
+/// Build a `ui8kit::Scene` for the workbench chrome and invoke `paint_canvas`
+/// to draw host-specific content inside `layout.canvas` beneath the floating toolbar.
+pub fn build_workbench_scene_with_canvas<F>(
+    wb: &Workbench,
+    width: i32,
+    height: i32,
+    _interaction: &Interaction,
+    paint_canvas: F,
+) -> Scene
+where
+    F: FnOnce(&mut Scene, Rect, &CanvasPalette),
+{
     let theme = wb.resolved_theme();
     let palette = CanvasPalette::from_theme(theme);
     let layout = wb.layout(width, height);
+    let input_bg = theme.color(Role::Muted);
+    let active_row_bg = theme.color(Role::Accent);
 
-    let mut screen = Screen::new();
+    let mut scene = Scene::new(width, height);
 
-    // Top bar (h = 40px = 5u)
-    let mut top = Organism::new();
-    top.atom(text(Area::new(2, 1, 24, 3), &wb.title, Face::Label));
-    let zoom_label = format!("{}%", wb.zoom_percent);
-    let right_u = (width / UNIT).max(40);
-    top.atom(button(
-        Area::new(right_u - 22, 1, 8, 3),
-        &zoom_label,
-        "wb.zoom",
-    ));
-    let theme_icon = match wb.theme_mode {
-        ui8kit::ThemeMode::System => "monitor",
-        ui8kit::ThemeMode::Light => "sun",
-        ui8kit::ThemeMode::Dark => "moon",
-    };
-    top.atom(icon(Area::new(right_u - 12, 1, 4, 3), theme_icon));
-    top.atom(icon(Area::new(right_u - 6, 1, 4, 3), "gear-six"));
-    screen.organism(top);
-
-    // Left Dock: PageList + LayerTree
-    if let Some(left) = layout.left_dock {
-        let mut dock = Organism::new();
-        let w_u = (left.w / UNIT).max(20);
-        let mut row_u = (left.y / UNIT) + 1;
-        dock.atom(text(Area::new(2, row_u, w_u - 4, 3), "Pages", Face::Label));
-        row_u += 4;
-        for page in &wb.pages.items {
-            if (row_u + 4) * UNIT >= height {
-                break;
+    // 1. Canvas backdrop + 64px major / 16px minor blueprint grid
+    scene.push(
+        layout.canvas,
+        quad(palette.canvas_bg, 1.0, palette.canvas_bg, 0, 0),
+    );
+    let cx0 = layout.canvas.x;
+    let cy0 = layout.canvas.y;
+    let cx1 = cx0 + layout.canvas.w;
+    let cy1 = cy0 + layout.canvas.h;
+    let mut gx = cx0 + 64;
+    while gx < cx1 {
+        scene.push(
+            Rect {
+                x: gx,
+                y: cy0,
+                w: 1,
+                h: layout.canvas.h,
+            },
+            quad(palette.canvas_grid_major, 0.55, palette.canvas_grid_major, 0, 0),
+        );
+        gx += 64;
+    }
+    let mut gy = cy0 + 64;
+    while gy < cy1 {
+        scene.push(
+            Rect {
+                x: cx0,
+                y: gy,
+                w: layout.canvas.w,
+                h: 1,
+            },
+            quad(palette.canvas_grid_major, 0.55, palette.canvas_grid_major, 0, 0),
+        );
+        gy += 64;
+    }
+    let mut dx = cx0 + 16;
+    while dx < cx1 {
+        let mut dy = cy0 + 16;
+        while dy < cy1 {
+            if (dx - cx0) % 64 != 0 && (dy - cy0) % 64 != 0 {
+                scene.push(
+                    Rect {
+                        x: dx,
+                        y: dy,
+                        w: 1,
+                        h: 1,
+                    },
+                    quad(palette.canvas_grid_minor, 0.85, palette.canvas_grid_minor, 0, 0),
+                );
             }
-            dock.atom(text(Area::new(2, row_u, w_u - 4, 3), &page.name, Face::Caption));
-            row_u += 4;
+            dy += 16;
         }
-        row_u += 1;
-        if (row_u + 4) * UNIT < height {
-            dock.atom(text(Area::new(2, row_u, w_u - 4, 3), "Layers", Face::Label));
-            row_u += 4;
-        }
-        for node in &wb.layers.nodes {
-            if (row_u + 4) * UNIT >= height {
-                break;
-            }
-            let indent_u = (node.depth as i32) * 2;
-            dock.atom(icon(Area::new(2 + indent_u, row_u, 3, 3), &node.icon));
-            dock.atom(text(
-                Area::new(5 + indent_u, row_u, (w_u - 7 - indent_u).max(4), 3),
-                &node.name,
-                Face::Caption,
-            ));
-            row_u += 4;
-        }
-        screen.organism(dock);
+        dx += 16;
     }
 
-    // Right Dock: Inspector PropertySections
-    if let Some(right) = layout.right_dock {
-        let mut insp = Organism::new();
-        let x_u = right.x / UNIT;
-        let w_u = (right.w / UNIT).max(20);
-        let mut row_u = (right.y / UNIT) + 1;
-        for section in &wb.inspector {
-            if (row_u + 4) * UNIT >= height {
+    // Host canvas scene overlay (nodes, selection handles, guides)
+    paint_canvas(&mut scene, layout.canvas, &palette);
+
+    // 2. Top Bar (h = 40px, 1px bottom border)
+    scene.push(
+        layout.top_bar,
+        quad(palette.panel_surface, 1.0, palette.panel_surface, 0, 0),
+    );
+    scene.push(
+        Rect {
+            x: 0,
+            y: layout.top_bar.h - 1,
+            w: layout.top_bar.w,
+            h: 1,
+        },
+        quad(palette.panel_border, 1.0, palette.panel_border, 0, 0),
+    );
+    scene.push(
+        Rect {
+            x: 16,
+            y: 8,
+            w: 200,
+            h: 24,
+        },
+        label(&wb.title, palette.panel_text, Face::Label, Align::Left),
+    );
+
+    // Zoom pill, ThemeMode button, Settings button
+    let zoom_rect = Rect {
+        x: width - 168,
+        y: 6,
+        w: 64,
+        h: 28,
+    };
+    scene.push(zoom_rect, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+    scene.push(
+        zoom_rect,
+        label(
+            format!("{}%", wb.zoom_percent),
+            palette.panel_text,
+            Face::Caption,
+            Align::Center,
+        ),
+    );
+    scene.push_hit(zoom_rect, "wb.zoom");
+
+    let theme_rect = Rect {
+        x: width - 96,
+        y: 6,
+        w: 40,
+        h: 28,
+    };
+    scene.push(theme_rect, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+    let theme_icon = match wb.theme_mode {
+        ThemeMode::System => "monitor",
+        ThemeMode::Light => "sun",
+        ThemeMode::Dark => "moon",
+    };
+    scene.push_icon(theme_rect, theme_icon, 16, palette.panel_text);
+    scene.push_hit(theme_rect, "wb.theme");
+
+    let settings_rect = Rect {
+        x: width - 48,
+        y: 6,
+        w: 32,
+        h: 28,
+    };
+    scene.push(
+        settings_rect,
+        quad(input_bg, 1.0, palette.panel_border, 1, 6),
+    );
+    scene.push_icon(settings_rect, "gear-six", 16, palette.panel_text);
+    scene.push_hit(settings_rect, "wb.settings");
+
+    // 3. Left Dock (PageList + LayerTree, 1px right border)
+    if let Some(left) = layout.left_dock {
+        scene.push(left, quad(palette.panel_surface, 1.0, palette.panel_surface, 0, 0));
+        scene.push(
+            Rect {
+                x: left.x + left.w - 1,
+                y: left.y,
+                w: 1,
+                h: left.h,
+            },
+            quad(palette.panel_border, 1.0, palette.panel_border, 0, 0),
+        );
+
+        let mut y = left.y + 8;
+        scene.push(
+            Rect {
+                x: left.x + 16,
+                y,
+                w: left.w - 32,
+                h: 24,
+            },
+            label("Pages", palette.panel_muted, Face::Label, Align::Left),
+        );
+        y += 32;
+
+        for page in &wb.pages.items {
+            if y + 32 > height {
                 break;
             }
-            insp.atom(text(
-                Area::new(x_u + 2, row_u, w_u - 4, 3),
-                &section.title,
-                Face::Label,
-            ));
-            row_u += 4;
+            let row = Rect {
+                x: left.x + 8,
+                y,
+                w: left.w - 16,
+                h: 32,
+            };
+            let is_active = wb.pages.active_id.as_deref() == Some(page.id.as_str());
+            if is_active {
+                scene.push(row, quad(active_row_bg, 1.0, active_row_bg, 0, 6));
+            }
+            scene.push(
+                Rect {
+                    x: row.x + 8,
+                    y: row.y,
+                    w: row.w - 16,
+                    h: row.h,
+                },
+                label(&page.name, palette.panel_text, Face::Caption, Align::Left),
+            );
+            scene.push_hit(row, format!("page.{}", page.id));
+            y += 32;
+        }
+
+        // Section divider
+        y += 8;
+        scene.push(
+            Rect {
+                x: left.x,
+                y,
+                w: left.w - 1,
+                h: 1,
+            },
+            quad(palette.panel_border, 1.0, palette.panel_border, 0, 0),
+        );
+        y += 8;
+
+        scene.push(
+            Rect {
+                x: left.x + 16,
+                y,
+                w: left.w - 32,
+                h: 24,
+            },
+            label("Layers", palette.panel_muted, Face::Label, Align::Left),
+        );
+        y += 32;
+
+        for node in &wb.layers.nodes {
+            if y + 32 > height {
+                break;
+            }
+            let row = Rect {
+                x: left.x + 8,
+                y,
+                w: left.w - 16,
+                h: 32,
+            };
+            let selected = wb.layers.is_selected(&node.id);
+            if selected {
+                scene.push(row, quad(active_row_bg, 1.0, palette.primary, 1, 6));
+            }
+            let indent = (node.depth as i32) * 16;
+            let icon_rect = Rect {
+                x: row.x + 8 + indent,
+                y: row.y + 4,
+                w: 24,
+                h: 24,
+            };
+            let fg = if selected {
+                palette.primary
+            } else {
+                palette.panel_muted
+            };
+            scene.push_icon(icon_rect, &node.icon, 16, fg);
+            scene.push(
+                Rect {
+                    x: icon_rect.x + 28,
+                    y: row.y,
+                    w: (row.w - 64 - indent).max(24),
+                    h: row.h,
+                },
+                label(&node.name, palette.panel_text, Face::Caption, Align::Left),
+            );
+            let eye_rect = Rect {
+                x: row.x + row.w - 28,
+                y: row.y + 4,
+                w: 24,
+                h: 24,
+            };
+            let eye_icon = if node.visible { "eye" } else { "eye-slash" };
+            scene.push_icon(eye_rect, eye_icon, 14, palette.panel_muted);
+            scene.push_hit(row, format!("layer.{}", node.id));
+            y += 32;
+        }
+    }
+
+    // 4. Right Dock (Inspector, 1px left border)
+    if let Some(right) = layout.right_dock {
+        scene.push(right, quad(palette.panel_surface, 1.0, palette.panel_surface, 0, 0));
+        scene.push(
+            Rect {
+                x: right.x,
+                y: right.y,
+                w: 1,
+                h: right.h,
+            },
+            quad(palette.panel_border, 1.0, palette.panel_border, 0, 0),
+        );
+
+        let mut y = right.y + 8;
+        for (idx, section) in wb.inspector.iter().enumerate() {
+            if y + 32 > height {
+                break;
+            }
+            if idx > 0 {
+                scene.push(
+                    Rect {
+                        x: right.x + 1,
+                        y,
+                        w: right.w - 1,
+                        h: 1,
+                    },
+                    quad(palette.panel_border, 1.0, palette.panel_border, 0, 0),
+                );
+                y += 8;
+            }
+            scene.push(
+                Rect {
+                    x: right.x + 16,
+                    y,
+                    w: right.w - 32,
+                    h: 24,
+                },
+                label(&section.title, palette.panel_text, Face::Label, Align::Left),
+            );
+            y += 32;
             if section.collapsed {
                 continue;
             }
+            let inner_w = right.w - 32;
             for row in &section.list.rows {
-                if (row_u + 4) * UNIT >= height {
+                if y + 36 > height {
                     break;
                 }
                 match row {
-                    PropertyRow::NumberPair { left, right } => {
-                        let half = ((w_u - 5) / 2).max(6);
-                        insp.atom(text(
-                            Area::new(x_u + 2, row_u, half, 3),
-                            format!("{} {}", left.prefix, left.formatted()),
-                            Face::Caption,
-                        ));
-                        insp.atom(text(
-                            Area::new(x_u + 3 + half, row_u, half, 3),
-                            format!("{} {}", right.prefix, right.formatted()),
-                            Face::Caption,
-                        ));
+                    PropertyRow::NumberPair {
+                        left: lf,
+                        right: rf,
+                    } => {
+                        let col_w = (inner_w - 8) / 2;
+                        for (ci, field) in [lf, rf].into_iter().enumerate() {
+                            let fx = right.x + 16 + (ci as i32) * (col_w + 8);
+                            let box_r = Rect {
+                                x: fx,
+                                y,
+                                w: col_w,
+                                h: 28,
+                            };
+                            scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                            scene.push(
+                                Rect {
+                                    x: fx + 8,
+                                    y,
+                                    w: 20,
+                                    h: 28,
+                                },
+                                label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
+                            );
+                            scene.push(
+                                Rect {
+                                    x: fx + 28,
+                                    y,
+                                    w: col_w - 36,
+                                    h: 28,
+                                },
+                                label(
+                                    field.formatted(),
+                                    palette.panel_text,
+                                    Face::Caption,
+                                    Align::Right,
+                                ),
+                            );
+                            scene.push_hit(box_r, format!("field.{}", field.id));
+                        }
+                        y += 36;
                     }
                     PropertyRow::NumberSingle(field) => {
-                        insp.atom(text(
-                            Area::new(x_u + 2, row_u, w_u - 4, 3),
-                            format!("{} {}", field.prefix, field.formatted()),
-                            Face::Caption,
-                        ));
+                        let box_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 28,
+                        };
+                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        scene.push(
+                            Rect {
+                                x: box_r.x + 8,
+                                y,
+                                w: 24,
+                                h: 28,
+                            },
+                            label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
+                        );
+                        scene.push(
+                            Rect {
+                                x: box_r.x + 32,
+                                y,
+                                w: inner_w - 40,
+                                h: 28,
+                            },
+                            label(
+                                field.formatted(),
+                                palette.panel_text,
+                                Face::Caption,
+                                Align::Right,
+                            ),
+                        );
+                        scene.push_hit(box_r, format!("field.{}", field.id));
+                        y += 36;
                     }
-                    PropertyRow::Segmented { label, control } => {
-                        insp.atom(text(
-                            Area::new(x_u + 2, row_u, w_u - 4, 3),
-                            format!("{label}: {}", control.active_id),
-                            Face::Caption,
-                        ));
+                    PropertyRow::Segmented { label: lbl, control } => {
+                        let box_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 28,
+                        };
+                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        scene.push(
+                            Rect {
+                                x: box_r.x + 8,
+                                y,
+                                w: inner_w - 16,
+                                h: 28,
+                            },
+                            label(
+                                format!("{lbl}: {}", control.active_id),
+                                palette.panel_text,
+                                Face::Caption,
+                                Align::Left,
+                            ),
+                        );
+                        y += 36;
                     }
                     PropertyRow::Fills(fills) => {
-                        let summary = fills
-                            .layers
-                            .first()
-                            .map(|f| f.color.to_hex())
-                            .unwrap_or_else(|| "None".into());
-                        insp.atom(text(
-                            Area::new(x_u + 2, row_u, w_u - 4, 3),
-                            format!("Fill {summary}"),
-                            Face::Caption,
-                        ));
+                        let box_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 28,
+                        };
+                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        if let Some(first) = fills.layers.first() {
+                            scene.push(
+                                Rect {
+                                    x: box_r.x + 6,
+                                    y: box_r.y + 6,
+                                    w: 16,
+                                    h: 16,
+                                },
+                                quad(first.color.to_rgb_u32(), 1.0, palette.panel_border, 1, 4),
+                            );
+                            let name = first
+                                .token_name
+                                .clone()
+                                .unwrap_or_else(|| first.color.to_hex());
+                            scene.push(
+                                Rect {
+                                    x: box_r.x + 28,
+                                    y,
+                                    w: inner_w - 36,
+                                    h: 28,
+                                },
+                                label(name, palette.panel_text, Face::Caption, Align::Left),
+                            );
+                        }
+                        y += 36;
                     }
                     PropertyRow::Font(font) => {
-                        insp.atom(text(
-                            Area::new(x_u + 2, row_u, w_u - 4, 3),
-                            format!("{} {}", font.family, font.size.formatted()),
-                            Face::Caption,
-                        ));
+                        let box_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 28,
+                        };
+                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        scene.push(
+                            Rect {
+                                x: box_r.x + 8,
+                                y,
+                                w: inner_w - 16,
+                                h: 28,
+                            },
+                            label(
+                                format!("{} · {}", font.family, font.size.formatted()),
+                                palette.panel_text,
+                                Face::Caption,
+                                Align::Left,
+                            ),
+                        );
+                        y += 36;
+                    }
+                    PropertyRow::Readout {
+                        value,
+                        action_id,
+                        action_label,
+                    } => {
+                        let box_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 32,
+                        };
+                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        scene.push(
+                            Rect {
+                                x: box_r.x + 8,
+                                y,
+                                w: inner_w - 16,
+                                h: 32,
+                            },
+                            label(value.clone(), palette.panel_text, Face::Caption, Align::Left),
+                        );
+                        y += 40;
+                        let btn_r = Rect {
+                            x: right.x + 16,
+                            y,
+                            w: inner_w,
+                            h: 32,
+                        };
+                        scene.push(btn_r, quad(palette.primary, 1.0, palette.primary, 0, 8));
+                        scene.push(
+                            btn_r,
+                            label(
+                                action_label.clone(),
+                                palette.primary_foreground,
+                                Face::Label,
+                                Align::Center,
+                            ),
+                        );
+                        scene.push_hit(btn_r, action_id.clone());
+                        y += 40;
                     }
                 }
-                row_u += 4;
             }
         }
-        screen.organism(insp);
     }
 
-    // Floating bottom canvas toolbar (h = 48px = 6u, 40x40px tool buttons)
-    let mut tb = Organism::new();
-    let tb_area = area_from_rect(layout.floating_toolbar);
-    let mut btn_x = tb_area.x + 1;
-    let btn_y = tb_area.y + 1;
-    let btn_u = TOOL_BUTTON_SIZE / UNIT; // 5u
+    // 5. Elevated Floating Bottom Canvas Toolbar (h = 48px, radius = 12px, 40x40px buttons)
+    let tb = layout.floating_toolbar;
+    // Soft shadow under capsule
+    scene.push(
+        Rect {
+            x: tb.x,
+            y: tb.y + 4,
+            w: tb.w,
+            h: tb.h,
+        },
+        quad(0x000000, 0.14, 0x000000, 0, 12),
+    );
+    scene.push(
+        tb,
+        quad(palette.popover_surface, 1.0, palette.panel_border, 1, 12),
+    );
+    let mut bx = tb.x + 4;
+    let by = tb.y + 4;
     for item in wb.toolbar.all_items() {
         let active = item.id == wb.toolbar.active_tool;
-        if (btn_x + btn_u) * UNIT <= width {
-            let mut a = icon(
-                Area::new(btn_x, btn_y, btn_u, btn_u),
-                item.icon_for_state(active),
-            );
-            a.action = format!("tool.{}", item.id);
-            tb.atom(a);
-            btn_x += btn_u;
+        let btn = Rect {
+            x: bx,
+            y: by,
+            w: TOOL_BUTTON_SIZE,
+            h: TOOL_BUTTON_SIZE,
+        };
+        if active {
+            scene.push(btn, quad(palette.primary, 1.0, palette.primary, 0, 8));
         }
+        let icon_color = if active {
+            palette.primary_foreground
+        } else {
+            palette.panel_text
+        };
+        scene.push_icon(btn, item.icon_for_state(active), 18, icon_color);
+        scene.push_hit(btn, format!("tool.{}", item.id));
+        bx += TOOL_BUTTON_SIZE + 4;
     }
-    screen.organism(tb);
 
-    // Paint base scene + ensure canvas background contrast is reflected in Scene
-    let _ = (palette, Align::Left);
-    screen.scene(width, height, theme, interaction, 0)
+    scene
 }
