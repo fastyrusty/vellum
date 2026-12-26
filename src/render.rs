@@ -450,9 +450,9 @@ where
             w: 8,
             h: left.h,
         };
-        let left_split_hot = interaction.hover == "split.layers"
-            || wb.active_splitter.as_deref() == Some("split.layers");
-        if left_split_hot {
+        let left_split_drag = wb.active_splitter.as_deref() == Some("split.layers");
+        if left_split_drag || interaction.hover == "split.layers" {
+            let alpha = if left_split_drag { 1.0 } else { 0.75 };
             scene.push(
                 Rect {
                     x: left.x + left.w - 1,
@@ -460,7 +460,7 @@ where
                     w: 2,
                     h: left.h,
                 },
-                quad(palette.primary, 1.0, palette.primary, 0, 0),
+                quad(palette.primary, alpha, palette.primary, 0, 0),
             );
         }
         scene.push_hit(left_split_hit, "split.layers");
@@ -993,6 +993,29 @@ where
                 }
             }
         }
+    }
+
+    if let Some(right) = layout.right_dock {
+        let right_split_hit = Rect {
+            x: (right.x - 4).max(0),
+            y: right.y,
+            w: 8,
+            h: right.h,
+        };
+        let right_split_drag = wb.active_splitter.as_deref() == Some("split.inspector");
+        if right_split_drag || interaction.hover == "split.inspector" {
+            let alpha = if right_split_drag { 1.0 } else { 0.75 };
+            scene.push(
+                Rect {
+                    x: (right.x - 1).max(0),
+                    y: right.y,
+                    w: 2,
+                    h: right.h,
+                },
+                quad(palette.primary, alpha, palette.primary, 0, 0),
+            );
+        }
+        scene.push_hit(right_split_hit, "split.inspector");
     }
 
     // 5. Elevated Floating Bottom Canvas Toolbar (h = 48px, radius = 12px, 40x40px buttons)
