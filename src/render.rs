@@ -37,6 +37,22 @@ pub fn build_workbench_scene(
 
 /// Build a `ui8kit::Scene` for the workbench chrome and invoke `paint_canvas`
 /// to draw host-specific content inside `layout.canvas` beneath the floating toolbar.
+fn format_focused_field_value(text: &str, caret: usize) -> String {
+    let mut out = String::with_capacity(text.len() + 1);
+    let len = text.chars().count();
+    let pos = caret.min(len);
+    for (idx, ch) in text.chars().enumerate() {
+        if idx == pos {
+            out.push('|');
+        }
+        out.push(ch);
+    }
+    if pos == len {
+        out.push('|');
+    }
+    out
+}
+
 pub fn build_workbench_scene_with_canvas<F>(
     wb: &Workbench,
     width: i32,
@@ -426,6 +442,28 @@ where
             scene.push_hit(eye_rect, format!("layer_eye.{}", node.id));
             y += 32;
         }
+
+        // Left dock resize splitter (8px hit zone centered on right seam)
+        let left_split_hit = Rect {
+            x: (left.x + left.w - 4).max(0),
+            y: left.y,
+            w: 8,
+            h: left.h,
+        };
+        let left_split_hot = interaction.hover == "split.layers"
+            || wb.active_splitter.as_deref() == Some("split.layers");
+        if left_split_hot {
+            scene.push(
+                Rect {
+                    x: left.x + left.w - 1,
+                    y: left.y,
+                    w: 2,
+                    h: left.h,
+                },
+                quad(palette.primary, 1.0, palette.primary, 0, 0),
+            );
+        }
+        scene.push_hit(left_split_hit, "split.layers");
     }
 
     // 4. Right Dock (Inspector, 1px left border)
@@ -570,6 +608,15 @@ where
                             let is_focused = wb.focused_field.as_deref() == Some(field.id.as_str());
                             let f_edge = if is_focused { palette.primary } else { palette.panel_border };
                             scene.push(box_r, quad(input_bg, 1.0, f_edge, 1, 6));
+                            if is_focused
+                                && let Some((a, b)) = wb.focused_field_selection
+                                && a != b
+                            {
+                                scene.push(
+                                    Rect { x: fx + 36, y: y + 4, w: (col_w - 42).max(4), h: 20 },
+                                    quad(palette.primary, 0.22, palette.primary, 0, 4),
+                                );
+                            }
                             scene.push(
                                 Rect {
                                     x: fx + 8,
@@ -580,7 +627,7 @@ where
                                 label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
                             );
                             let val_text = if is_focused {
-                                format!("{}|", wb.focused_field_text)
+                                format_focused_field_value(&wb.focused_field_text, wb.focused_field_caret)
                             } else {
                                 field.formatted()
                             };
@@ -612,6 +659,15 @@ where
                         let is_focused = wb.focused_field.as_deref() == Some(field.id.as_str());
                         let f_edge = if is_focused { palette.primary } else { palette.panel_border };
                         scene.push(box_r, quad(input_bg, 1.0, f_edge, 1, 6));
+                        if is_focused
+                            && let Some((a, b)) = wb.focused_field_selection
+                            && a != b
+                        {
+                            scene.push(
+                                Rect { x: box_r.x + 32, y: y + 4, w: (inner_w - 38).max(4), h: 20 },
+                                quad(palette.primary, 0.22, palette.primary, 0, 4),
+                            );
+                        }
                         scene.push(
                             Rect {
                                 x: box_r.x + 8,
@@ -622,7 +678,7 @@ where
                             label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
                         );
                         let val_text = if is_focused {
-                            format!("{}|", wb.focused_field_text)
+                            format_focused_field_value(&wb.focused_field_text, wb.focused_field_caret)
                         } else {
                             field.formatted()
                         };
@@ -794,14 +850,30 @@ where
                             for (ci, field) in [&font.size, &font.line_height].into_iter().enumerate() {
                                 let fx = right.x + 16 + (ci as i32) * (col_w + 8);
                                 let fbox = Rect { x: fx, y, w: col_w, h: 28 };
-                                scene.push(fbox, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                                let is_focused = wb.focused_field.as_deref() == Some(field.id.as_str());
+                                let f_edge = if is_focused { palette.primary } else { palette.panel_border };
+                                scene.push(fbox, quad(input_bg, 1.0, f_edge, 1, 6));
+                                if is_focused
+                                    && let Some((a, b)) = wb.focused_field_selection
+                                    && a != b
+                                {
+                                    scene.push(
+                                        Rect { x: fx + 30, y: y + 4, w: (col_w - 36).max(4), h: 20 },
+                                        quad(palette.primary, 0.22, palette.primary, 0, 4),
+                                    );
+                                }
                                 scene.push(
                                     Rect { x: fx + 8, y, w: 22, h: 28 },
                                     label(&field.prefix, palette.panel_muted, Face::Caption, Align::Left),
                                 );
+                                let val_text = if is_focused {
+                                    format_focused_field_value(&wb.focused_field_text, wb.focused_field_caret)
+                                } else {
+                                    field.formatted()
+                                };
                                 scene.push(
                                     Rect { x: fx + 30, y, w: col_w - 38, h: 28 },
-                                    label(field.formatted(), palette.panel_text, Face::Caption, Align::Right),
+                                    label(val_text, palette.panel_text, Face::Caption, Align::Right),
                                 );
                                 scene.push_hit(fbox, format!("field.{}", field.id));
                             }

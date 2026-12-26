@@ -5,10 +5,10 @@ use ui8kit::{Rect, UNIT};
 pub const TOP_BAR_H: i32 = 40; // 5u
 pub const LEFT_DOCK_DEFAULT_W: i32 = 240; // 30u
 pub const LEFT_DOCK_MIN_W: i32 = 200; // 25u
-pub const LEFT_DOCK_MAX_W: i32 = 360; // 45u
+pub const LEFT_DOCK_MAX_W: i32 = 400; // 50u
 pub const RIGHT_DOCK_DEFAULT_W: i32 = 280; // 35u
 pub const RIGHT_DOCK_MIN_W: i32 = 240; // 30u
-pub const RIGHT_DOCK_MAX_W: i32 = 360; // 45u
+pub const RIGHT_DOCK_MAX_W: i32 = 640; // 80u
 pub const FLOATING_TOOLBAR_H: i32 = 48; // 6u
 pub const FLOATING_TOOLBAR_BOTTOM: i32 = 16; // 2u
 pub const TOOL_BUTTON_SIZE: i32 = 40; // 5u
@@ -73,7 +73,10 @@ impl WorkbenchLayout {
         };
 
         let right_dock = if !is_narrow && right_open {
-            let w = snap_grid(right_w.clamp(RIGHT_DOCK_MIN_W, RIGHT_DOCK_MAX_W));
+            let left_used = left_dock.map_or(0, |r| r.w);
+            let max_right = (width - left_used - 240)
+                .clamp(RIGHT_DOCK_MIN_W, RIGHT_DOCK_MAX_W);
+            let w = snap_grid(right_w.clamp(RIGHT_DOCK_MIN_W, max_right));
             Some(Rect {
                 x: width - w,
                 y: body_y,

@@ -37,6 +37,9 @@ pub struct Workbench {
     pub can_redo: bool,
     pub focused_field: Option<String>,
     pub focused_field_text: String,
+    pub focused_field_caret: usize,
+    pub focused_field_selection: Option<(usize, usize)>,
+    pub active_splitter: Option<String>,
 }
 
 impl Default for Workbench {
@@ -76,6 +79,9 @@ impl Workbench {
             can_redo: false,
             focused_field: None,
             focused_field_text: String::new(),
+            focused_field_caret: 0,
+            focused_field_selection: None,
+            active_splitter: None,
         }
     }
 
