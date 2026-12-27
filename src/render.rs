@@ -64,6 +64,7 @@ where
     F: FnOnce(&mut Scene, Rect, &CanvasPalette),
 {
     let theme = wb.resolved_theme();
+    let is_dark = matches!(theme.mode, ui8kit::Mode::Dark);
     let palette = CanvasPalette::from_theme(theme);
     let layout = wb.layout(width, height);
     let input_bg = theme.color(Role::Muted);
@@ -228,20 +229,36 @@ where
         scene.push_hit(btn_rect, action_id.clone());
     }
 
-    // Optional TopBar status badge (e.g. missing fonts indicator)
+    // Optional TopBar status badge (e.g. missing fonts indicator), strictly single-line
     if let Some(badge) = &wb.status_badge {
-        let badge_w = ((badge.len() as i32) * 7 + 20).clamp(112, 260);
+        let single_line = badge.lines().next().unwrap_or("").trim();
+        let badge_w = ((single_line.chars().count() as i32) * 7 + 20).clamp(112, 260);
+        let max_chars = ((badge_w - 16) / 7).max(6) as usize;
+        let display_badge = if single_line.chars().count() > max_chars {
+            let cut: String = single_line.chars().take(max_chars.saturating_sub(1)).collect();
+            format!("{cut}…")
+        } else {
+            single_line.to_string()
+        };
         let badge_rect = Rect {
             x: (width - 176 - badge_w).max(244),
             y: 6,
             w: badge_w,
             h: 28,
         };
-        scene.push(badge_rect, quad(0xFEF3C7, 1.0, 0xF59E0B, 1, 6));
-        scene.push(
-            badge_rect,
-            label(badge.clone(), 0x92400E, Face::Caption, Align::Center),
-        );
+        if is_dark {
+            scene.push(badge_rect, quad(0xF59E0B, 0.16, 0xB45309, 1, 6));
+            scene.push(
+                badge_rect,
+                label(display_badge, 0xFCD34D, Face::Caption, Align::Center),
+            );
+        } else {
+            scene.push(badge_rect, quad(0xFEF3C7, 1.0, 0xF59E0B, 1, 6));
+            scene.push(
+                badge_rect,
+                label(display_badge, 0x92400E, Face::Caption, Align::Center),
+            );
+        }
         scene.push_hit(badge_rect, "wb.status_badge");
     }
 
@@ -460,7 +477,7 @@ where
                     w: 2,
                     h: left.h,
                 },
-                quad(palette.primary, alpha, palette.primary, 0, 0),
+                quad(0x3B82F6, alpha, 0x3B82F6, 0, 0),
             );
         }
         scene.push_hit(left_split_hit, "split.layers");
@@ -954,41 +971,57 @@ where
                         action_id,
                         action_label,
                     } => {
-                        let box_r = Rect {
-                            x: right.x + 16,
-                            y,
-                            w: inner_w,
-                            h: 32,
-                        };
-                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
-                        scene.push(
-                            Rect {
-                                x: box_r.x + 8,
-                                y,
-                                w: inner_w - 16,
-                                h: 32,
-                            },
-                            label(value.clone(), palette.panel_text, Face::Caption, Align::Left),
-                        );
-                        y += 40;
+                        // Compact Copy action button right-aligned in the section header (28px height, 8px gap)
+                        let btn_w = ((action_label.chars().count() as i32) * 7 + 24).clamp(64, 140);
                         let btn_r = Rect {
-                            x: right.x + 16,
-                            y,
-                            w: inner_w,
-                            h: 32,
+                            x: right.x + 16 + (inner_w - btn_w).max(0),
+                            y: (y - 30).max(right.y + 8),
+                            w: btn_w,
+                            h: 28,
                         };
-                        scene.push(btn_r, quad(palette.primary, 1.0, palette.primary, 0, 8));
+                        scene.push(btn_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
                         scene.push(
                             btn_r,
                             label(
                                 action_label.clone(),
-                                palette.primary_foreground,
-                                Face::Label,
+                                palette.panel_text,
+                                Face::Caption,
                                 Align::Center,
                             ),
                         );
                         scene.push_hit(btn_r, action_id.clone());
-                        y += 40;
+
+                        // Clipped multi-line code readout block (min-height >= 240px, 8px gap below header)
+                        let code_y = y + 4;
+                        let avail_h = (right.y + right.h - code_y - 16).max(240);
+                        let box_r = Rect {
+                            x: right.x + 16,
+                            y: code_y,
+                            w: inner_w,
+                            h: avail_h,
+                        };
+                        scene.push(box_r, quad(input_bg, 1.0, palette.panel_border, 1, 6));
+                        let line_h = 16;
+                        let max_lines = ((avail_h - 16) / line_h).max(1) as usize;
+                        let max_chars = ((inner_w - 16) / 7).max(8) as usize;
+                        for (idx, raw_line) in value.lines().take(max_lines).enumerate() {
+                            let clipped = if raw_line.chars().count() > max_chars {
+                                let cut: String = raw_line.chars().take(max_chars.saturating_sub(1)).collect();
+                                format!("{cut}…")
+                            } else {
+                                raw_line.to_string()
+                            };
+                            scene.push(
+                                Rect {
+                                    x: box_r.x + 8,
+                                    y: box_r.y + 8 + (idx as i32) * line_h,
+                                    w: (inner_w - 16).max(8),
+                                    h: line_h,
+                                },
+                                label(clipped, palette.panel_text, Face::Caption, Align::Left),
+                            );
+                        }
+                        y = code_y + avail_h + 8;
                     }
                 }
             }
@@ -1012,7 +1045,7 @@ where
                     w: 2,
                     h: right.h,
                 },
-                quad(palette.primary, alpha, palette.primary, 0, 0),
+                quad(0x3B82F6, alpha, 0x3B82F6, 0, 0),
             );
         }
         scene.push_hit(right_split_hit, "split.inspector");
